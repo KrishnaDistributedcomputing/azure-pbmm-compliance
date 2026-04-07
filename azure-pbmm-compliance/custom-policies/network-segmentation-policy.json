@@ -1,0 +1,62 @@
+{
+  "properties": {
+    "displayName": "PBMM - Require Network Segmentation with NSGs",
+    "policyType": "Custom",
+    "mode": "All",
+    "description": "Ensures that all subnets have Network Security Groups attached for proper network segmentation as required by PBMM controls AC-4 and SC-7",
+    "metadata": {
+      "version": "1.0.0",
+      "category": "Network",
+      "pbmmControl": "AC-4, SC-7"
+    },
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "defaultValue": "Audit",
+        "allowedValues": [
+          "Audit",
+          "Deny",
+          "Disabled"
+        ],
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy"
+        }
+      },
+      "excludedSubnets": {
+        "type": "Array",
+        "defaultValue": [
+          "GatewaySubnet",
+          "AzureFirewallSubnet",
+          "AzureFirewallManagementSubnet",
+          "AzureBastionSubnet"
+        ],
+        "metadata": {
+          "displayName": "Excluded Subnets",
+          "description": "Array of subnet names to exclude from this policy"
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "type",
+            "equals": "Microsoft.Network/virtualNetworks/subnets"
+          },
+          {
+            "field": "name",
+            "notIn": "[parameters('excludedSubnets')]"
+          },
+          {
+            "field": "Microsoft.Network/virtualNetworks/subnets/networkSecurityGroup.id",
+            "exists": "false"
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}

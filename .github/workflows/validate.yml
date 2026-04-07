@@ -1,0 +1,319 @@
+name: PBMM Policy Validation
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  POWERSHELL_VERSION: '7.4.0'
+
+jobs:
+  validate-json:
+    name: Validate JSON Files
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate policy JSON files
+        run: |
+          echo "Validating JSON files..."
+          
+          # Function to validate JSON
+          validate_json() {
+            file=$1
+            if jq empty "$file" 2>/dev/null; then
+              echo "✓ Valid: $file"
+              return 0
+            else
+              echo "✗ Invalid: $file"
+              return 1
+            fi
+          }
+          
+          # Validate all JSON files
+          failed=0
+          for file in $(find . -name "*.json" -not -path "./node_modules/*"); do
+            if ! validate_json "$file"; then
+              failed=1
+            fi
+          done
+          
+          if [ $failed -eq 1 ]; then
+            echo "::error::JSON validation failed"
+            exit 1
+          fi
+          
+          echo "All JSON files are valid"
+
+  validate-powershell:
+    name: Validate PowerShell Scripts
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install PowerShell
+        run: |
+          wget https://github.com/PowerShell/PowerShell/releases/download/v${{ env.POWERSHELL_VERSION }}/powershell_${{ env.POWERSHELL_VERSION }}-1.deb_amd64.deb
+          sudo dpkg -i powershell_${{ env.POWERSHELL_VERSION }}-1.deb_amd64.deb
+          sudo apt-get install -f
+
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
+
+      - name: Run PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $scripts = Get-ChildItem -Path . -Filter *.ps1 -Recurse | Where-Object { $_.FullName -notmatch 'node_modules' }
+          
+          $issues = @()
+          foreach ($script in $scripts) {
+            Write-Host "Analyzing: $($script.Name)"
+            $results = Invoke-ScriptAnalyzer -Path $script.FullName -Severity Warning,Error
+            
+            if ($results) {
+              Write-Host "::warning file=$($script.Name)::Found $($results.Count) issues"
+              $issues += $results
+            } else {
+              Write-Host "✓ No issues found"
+            }
+          }
+          
+          if ($issues.Count -gt 0) {
+            Write-Host "::error::Total issues found: $($issues.Count)"
+            $issues | Format-Table -AutoSize
+            exit 1
+          }
+          
+          Write-Host "All PowerShell scripts passed analysis"
+
+  validate-bash:
+    name: Validate Bash Scripts
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+
+      - name: Run ShellCheck
+        run: |
+          echo "Running ShellCheck on all bash scripts..."
+          
+          failed=0
+          for file in $(find . -name "*.sh" -not -path "./node_modules/*"); do
+            echo "Checking: $file"
+            if shellcheck -x "$file"; then
+              echo "✓ Passed: $file"
+            else
+              echo "✗ Failed: $file"
+              failed=1
+            fi
+          done
+          
+          if [ $failed -eq 1 ]; then
+            echo "::error::ShellCheck validation failed"
+            exit 1
+          fi
+          
+          echo "All bash scripts passed ShellCheck"
+
+  validate-policy-structure:
+    name: Validate Policy Structure
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate policy definitions
+        run: |
+          echo "Validating policy structure..."
+          
+          # Check required fields in policy definitions
+          for policy in custom-policies/*.json; do
+            echo "Validating: $policy"
+            
+            # Check required properties
+            if ! jq -e '.properties.displayName' "$policy" > /dev/null; then
+              echo "::error file=$policy::Missing displayName"
+              exit 1
+            fi
+            
+            if ! jq -e '.properties.policyRule' "$policy" > /dev/null; then
+              echo "::error file=$policy::Missing policyRule"
+              exit 1
+            fi
+            
+            if ! jq -e '.properties.metadata.pbmmControl' "$policy" > /dev/null; then
+              echo "::warning file=$policy::Missing PBMM control reference in metadata"
+            fi
+            
+            echo "✓ Valid structure: $policy"
+          done
+          
+          echo "All policies have valid structure"
+
+  validate-documentation:
+    name: Validate Documentation
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check for broken markdown links
+        uses: gaurav-nelson/github-action-markdown-link-check@v1
+        with:
+          use-quiet-mode: 'yes'
+          config-file: '.github/markdown-link-check-config.json'
+          continue-on-error: true
+
+      - name: Validate documentation structure
+        run: |
+          echo "Checking required documentation files..."
+          
+          required_files=(
+            "README.md"
+            "PBMM-EXPLAINED.md"
+            "GREENFIELD-DEPLOYMENT.md"
+            "BROWNFIELD-DEPLOYMENT.md"
+            "QUICKSTART.md"
+            "COMPLIANCE-MAPPING.md"
+            "CONTRIBUTING.md"
+            "LICENSE"
+          )
+          
+          missing=0
+          for file in "${required_files[@]}"; do
+            if [ -f "$file" ]; then
+              echo "✓ Found: $file"
+            else
+              echo "::error::Missing required file: $file"
+              missing=1
+            fi
+          done
+          
+          if [ $missing -eq 1 ]; then
+            exit 1
+          fi
+          
+          echo "All required documentation files present"
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+
+      - name: Upload Trivy results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+      - name: Check for sensitive data
+        run: |
+          echo "Checking for potential sensitive data..."
+          
+          # Check for common patterns of sensitive data
+          if grep -r "AKIA[0-9A-Z]{16}" . --exclude-dir=.git; then
+            echo "::error::Potential AWS access key found"
+            exit 1
+          fi
+          
+          if grep -r "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" . --exclude-dir=.git --exclude="*.md"; then
+            echo "::warning::Potential GUID/subscription ID found (verify it's a placeholder)"
+          fi
+          
+          echo "No obvious sensitive data patterns detected"
+
+  test-deployment-syntax:
+    name: Test Deployment Scripts Syntax
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install PowerShell
+        run: |
+          wget https://github.com/PowerShell/PowerShell/releases/download/v${{ env.POWERSHELL_VERSION }}/powershell_${{ env.POWERSHELL_VERSION }}-1.deb_amd64.deb
+          sudo dpkg -i powershell_${{ env.POWERSHELL_VERSION }}-1.deb_amd64.deb
+          sudo apt-get install -f
+
+      - name: Syntax check PowerShell deployment script
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          
+          Write-Host "Checking PowerShell deployment script syntax..."
+          $scriptContent = Get-Content -Path './Deploy-PBMMPolicies.ps1' -Raw
+          
+          $errors = $null
+          [System.Management.Automation.PSParser]::Tokenize($scriptContent, [ref]$errors) | Out-Null
+          
+          if ($errors) {
+            Write-Host "::error::Syntax errors found in Deploy-PBMMPolicies.ps1"
+            $errors | ForEach-Object { Write-Host $_ }
+            exit 1
+          }
+          
+          Write-Host "✓ PowerShell deployment script syntax is valid"
+
+      - name: Syntax check Bash deployment script
+        run: |
+          echo "Checking Bash deployment script syntax..."
+          bash -n deploy-pbmm-policies.sh
+          echo "✓ Bash deployment script syntax is valid"
+
+  summary:
+    name: Validation Summary
+    needs: [validate-json, validate-powershell, validate-bash, validate-policy-structure, validate-documentation, security-scan, test-deployment-syntax]
+    runs-on: ubuntu-latest
+    if: always()
+    
+    steps:
+      - name: Check job statuses
+        run: |
+          echo "Validation Summary:"
+          echo "- JSON Validation: ${{ needs.validate-json.result }}"
+          echo "- PowerShell Validation: ${{ needs.validate-powershell.result }}"
+          echo "- Bash Validation: ${{ needs.validate-bash.result }}"
+          echo "- Policy Structure: ${{ needs.validate-policy-structure.result }}"
+          echo "- Documentation: ${{ needs.validate-documentation.result }}"
+          echo "- Security Scan: ${{ needs.security-scan.result }}"
+          echo "- Deployment Syntax: ${{ needs.test-deployment-syntax.result }}"
+          
+          if [[ "${{ needs.validate-json.result }}" != "success" ]] || \
+             [[ "${{ needs.validate-powershell.result }}" != "success" ]] || \
+             [[ "${{ needs.validate-bash.result }}" != "success" ]] || \
+             [[ "${{ needs.validate-policy-structure.result }}" != "success" ]] || \
+             [[ "${{ needs.validate-documentation.result }}" != "success" ]] || \
+             [[ "${{ needs.test-deployment-syntax.result }}" != "success" ]]; then
+            echo "::error::One or more validation jobs failed"
+            exit 1
+          fi
+          
+          echo "✓ All validations passed successfully!"

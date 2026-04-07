@@ -1,0 +1,71 @@
+{
+  "properties": {
+    "displayName": "PBMM - Require Azure Backup for Virtual Machines",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "description": "Ensures that Azure Virtual Machines are protected with Azure Backup as required by PBMM control CP-9",
+    "metadata": {
+      "version": "1.0.0",
+      "category": "Backup",
+      "pbmmControl": "CP-9"
+    },
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "defaultValue": "AuditIfNotExists",
+        "allowedValues": [
+          "AuditIfNotExists",
+          "Disabled"
+        ],
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy"
+        }
+      },
+      "exclusionTagName": {
+        "type": "String",
+        "defaultValue": "BackupExempt",
+        "metadata": {
+          "displayName": "Exclusion Tag Name",
+          "description": "Tag name to exclude VMs from backup requirement"
+        }
+      },
+      "exclusionTagValue": {
+        "type": "String",
+        "defaultValue": "true",
+        "metadata": {
+          "displayName": "Exclusion Tag Value",
+          "description": "Tag value to exclude VMs from backup requirement"
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "type",
+            "equals": "Microsoft.Compute/virtualMachines"
+          },
+          {
+            "field": "[concat('tags[', parameters('exclusionTagName'), ']')]",
+            "notEquals": "[parameters('exclusionTagValue')]"
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]",
+        "details": {
+          "type": "Microsoft.RecoveryServices/backupprotecteditems",
+          "existenceCondition": {
+            "allOf": [
+              {
+                "field": "name",
+                "like": "*"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

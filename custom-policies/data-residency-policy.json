@@ -1,0 +1,61 @@
+{
+  "properties": {
+    "displayName": "PBMM - Require Canada Data Residency",
+    "policyType": "Custom",
+    "mode": "All",
+    "description": "Ensures that all resources are deployed only in Canadian regions to meet PBMM data residency requirements (SA-9)",
+    "metadata": {
+      "version": "1.0.0",
+      "category": "General",
+      "pbmmControl": "SA-9"
+    },
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "defaultValue": "Deny",
+        "allowedValues": [
+          "Audit",
+          "Deny",
+          "Disabled"
+        ],
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy"
+        }
+      },
+      "allowedLocations": {
+        "type": "Array",
+        "defaultValue": [
+          "canadacentral",
+          "canadaeast"
+        ],
+        "metadata": {
+          "displayName": "Allowed Locations",
+          "description": "The list of allowed Canadian regions",
+          "strongType": "location"
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "location",
+            "notIn": "[parameters('allowedLocations')]"
+          },
+          {
+            "field": "location",
+            "notEquals": "global"
+          },
+          {
+            "field": "type",
+            "notEquals": "Microsoft.AzureActiveDirectory/b2cDirectories"
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}

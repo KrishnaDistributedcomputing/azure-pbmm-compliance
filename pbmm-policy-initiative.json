@@ -1,0 +1,103 @@
+{
+  "properties": {
+    "displayName": "Canada Federal PBMM Regulatory Compliance",
+    "policyType": "Custom",
+    "description": "This initiative includes policies that address Canada Federal Protected B, Medium Integrity, Medium Availability (PBMM) security controls. For more information, visit https://www.canada.ca/en/government/system/digital-government/digital-government-innovations/cloud-services/government-canada-security-control-profile-cloud-based-it-services.html",
+    "metadata": {
+      "version": "1.0.0",
+      "category": "Regulatory Compliance",
+      "source": "Custom - Canada Federal PBMM"
+    },
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "defaultValue": "Audit",
+        "allowedValues": [
+          "Audit",
+          "Deny",
+          "Disabled"
+        ],
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy"
+        }
+      },
+      "logAnalyticsWorkspaceId": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Log Analytics Workspace ID",
+          "description": "The workspace ID for Log Analytics workspace to send diagnostics logs"
+        }
+      },
+      "retentionDays": {
+        "type": "Integer",
+        "defaultValue": 365,
+        "metadata": {
+          "displayName": "Retention Days",
+          "description": "Number of days to retain logs (minimum 365 for PBMM)"
+        }
+      }
+    },
+    "policyDefinitions": [
+      {
+        "policyDefinitionReferenceId": "EnableAzureDefender",
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/8e86a5b6-b9bd-49d1-8e21-4bb8a0862222",
+        "parameters": {}
+      },
+      {
+        "policyDefinitionReferenceId": "RequireMFAForOwners",
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/aa633080-8b72-40c4-a2d7-d00c03e80bed",
+        "parameters": {}
+      },
+      {
+        "policyDefinitionReferenceId": "RequireMFAForWrite",
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/9297c21d-2ed6-4474-b48f-163f75654ce3",
+        "parameters": {}
+      },
+      {
+        "policyDefinitionReferenceId": "BlockPublicNetworkAccess",
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/1a4e592a-6a6e-44a5-9814-e36264ca96e7",
+        "parameters": {
+          "effect": {
+            "value": "[parameters('effect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "RequireStorageEncryption",
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/404c3081-a854-4457-ae30-26a93ef643f9",
+        "parameters": {
+          "effect": {
+            "value": "[parameters('effect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "RequireSQLAuditing",
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/a6fb4358-5bf4-4ad7-ba82-2cd2f41ce5e9",
+        "parameters": {
+          "effect": {
+            "value": "AuditIfNotExists"
+          },
+          "retentionDays": {
+            "value": "[parameters('retentionDays')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "RequireVMEncryption",
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/0961003e-5a0a-4549-abde-af6a37f2724d",
+        "parameters": {}
+      },
+      {
+        "policyDefinitionReferenceId": "RequireDiagnosticLogs",
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/7f89b1eb-583c-429a-8828-af049802c1d9",
+        "parameters": {
+          "logAnalyticsWorkspaceId": {
+            "value": "[parameters('logAnalyticsWorkspaceId')]"
+          }
+        }
+      }
+    ]
+  }
+}

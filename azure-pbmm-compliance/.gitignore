@@ -1,0 +1,125 @@
+# Azure PBMM Compliance Repository - .gitignore
+
+# Sensitive files - NEVER commit these
+*.tfstate
+*.tfstate.backup
+*.tfvars
+secrets.json
+*.credentials
+.env
+.env.local
+
+# Azure CLI output
+*.log
+azure-error.log
+
+# PowerShell logs
+*.ps1.log
+*.transcript
+
+# Temporary files
+*.tmp
+*.temp
+~$*
+.DS_Store
+Thumbs.db
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# Build outputs
+bin/
+obj/
+out/
+dist/
+build/
+
+# Node modules (if using any JavaScript tooling)
+node_modules/
+package-lock.json
+yarn.lock
+
+# Python virtual environments
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+
+# Terraform files
+.terraform/
+.terraform.lock.hcl
+terraform.tfstate.d/
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Local testing and compliance reports
+compliance-report-*.csv
+pbmm-violations-*.csv
+azure-inventory-*.csv
+rollback-*.json
+pilot-compliance-*.csv
+wave-*.csv
+final-compliance-report.csv
+prioritized-gaps.csv
+azure-inventory-summary.csv
+
+# Documentation builds
+docs/_build/
+docs/.doctrees/
+
+# OS files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Desktop.ini
+
+# Backup files
+*.bak
+*.backup
+*.old
+
+# Custom parameter files (may contain sensitive info)
+parameters.*.json
+!parameters.template.json
+
+# Subscription-specific files
+subscription-*.json
+deployment-*.json
+
+# Test results
+TestResults/
+test-output/
+coverage/
+
+# Archives
+*.zip
+*.tar.gz
+*.tar
+*.rar
+
+# Certificate files
+*.pfx
+*.p12
+*.pem
+*.key
+*.crt
+*.cer
+
+# Azure DevOps
+.azuredevops/
+
+# GitHub
+.github/workflows/*.local.yml

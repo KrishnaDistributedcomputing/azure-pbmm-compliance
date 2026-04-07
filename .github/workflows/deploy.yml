@@ -1,0 +1,306 @@
+name: Deploy PBMM Compliance
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'custom-policies/**'
+      - 'pbmm-policy-initiative.json'
+      - 'bicep/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+    inputs:
+      target_scope:
+        description: 'Deployment scope'
+        required: true
+        default: 'Subscription'
+        type: choice
+        options:
+          - Subscription
+          - ManagementGroup
+      target_id:
+        description: 'Subscription ID or Management Group name'
+        required: true
+        type: string
+      assign_policies:
+        description: 'Assign the policy initiative after deployment'
+        required: false
+        default: true
+        type: boolean
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'production'
+        type: choice
+        options:
+          - production
+          - staging
+          - development
+
+env:
+  AZURE_LOCATION: canadacentral
+  LOG_ANALYTICS_RG: pbmm-monitoring-rg
+  LOG_ANALYTICS_NAME: pbmm-law
+
+permissions:
+  id-token: write   # Required for OIDC federated credential login
+  contents: read
+  security-events: write
+
+jobs:
+  # ─────────────────────────────────────────────
+  # Job 1: Validate all policy and Bicep files
+  # ─────────────────────────────────────────────
+  validate:
+    name: Validate Artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate JSON policy files
+        run: |
+          echo "Validating JSON policy files..."
+          failed=0
+          for file in $(find custom-policies -name "*.json") pbmm-policy-initiative.json parameters.template.json; do
+            if jq empty "$file" 2>/dev/null; then
+              echo "  ✓ $file"
+            else
+              echo "  ✗ $file (invalid JSON)"
+              failed=1
+            fi
+          done
+          [ $failed -eq 0 ] || exit 1
+
+      - name: Install Bicep CLI
+        run: |
+          curl -Lo bicep https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
+          chmod +x bicep
+          sudo mv bicep /usr/local/bin/bicep
+          bicep --version
+
+      - name: Lint Bicep templates
+        run: |
+          echo "Linting Bicep templates..."
+          failed=0
+          for file in $(find bicep -name "*.bicep" 2>/dev/null); do
+            if bicep build "$file" --outfile /dev/null 2>&1; then
+              echo "  ✓ $file"
+            else
+              echo "  ✗ $file"
+              failed=1
+            fi
+          done
+          [ $failed -eq 0 ] || exit 1
+
+      - name: Check policy structure
+        run: |
+          echo "Checking required policy fields..."
+          failed=0
+          for file in custom-policies/*.json; do
+            display=$(jq -r '.properties.displayName // empty' "$file")
+            mode=$(jq -r '.properties.mode // empty' "$file")
+            rule=$(jq -r '.properties.policyRule // empty' "$file")
+            if [ -z "$display" ] || [ -z "$mode" ] || [ "$rule" = "empty" ]; then
+              echo "  ✗ $file — missing required fields"
+              failed=1
+            else
+              echo "  ✓ $file ($display)"
+            fi
+          done
+          [ $failed -eq 0 ] || exit 1
+
+  # ─────────────────────────────────────────────
+  # Job 2: Deploy prerequisite infrastructure
+  # (Log Analytics workspace)
+  # ─────────────────────────────────────────────
+  deploy-prerequisites:
+    name: Deploy Prerequisites
+    runs-on: ubuntu-latest
+    needs: validate
+    environment: ${{ github.event.inputs.environment || 'production' }}
+    outputs:
+      log_analytics_id: ${{ steps.deploy-infra.outputs.logAnalyticsWorkspaceId }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Create monitoring resource group
+        run: |
+          az group create \
+            --name "${{ env.LOG_ANALYTICS_RG }}" \
+            --location "${{ env.AZURE_LOCATION }}" \
+            --tags "purpose=pbmm-monitoring" "compliance=PBMM" \
+            --output none
+          echo "Resource group ready: ${{ env.LOG_ANALYTICS_RG }}"
+
+      - name: Deploy Bicep prerequisites
+        id: deploy-infra
+        uses: azure/arm-deploy@v2
+        with:
+          resourceGroupName: ${{ env.LOG_ANALYTICS_RG }}
+          template: bicep/main.bicep
+          parameters: >
+            workspaceName=${{ env.LOG_ANALYTICS_NAME }}
+            location=${{ env.AZURE_LOCATION }}
+            retentionInDays=365
+          deploymentName: pbmm-prerequisites-${{ github.run_number }}
+          failOnStdErr: true
+
+      - name: Output workspace ID
+        run: |
+          echo "Log Analytics Workspace ID: ${{ steps.deploy-infra.outputs.logAnalyticsWorkspaceId }}"
+
+  # ─────────────────────────────────────────────
+  # Job 3: Deploy PBMM custom policies + initiative
+  # ─────────────────────────────────────────────
+  deploy-policies:
+    name: Deploy PBMM Policies
+    runs-on: ubuntu-latest
+    needs: deploy-prerequisites
+    environment: ${{ github.event.inputs.environment || 'production' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install PowerShell modules
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name Az.Resources -Force -AllowClobber
+          Install-Module -Name Az.PolicyInsights -Force -AllowClobber
+
+      - name: Deploy policies (Subscription scope)
+        if: ${{ github.event.inputs.target_scope == 'Subscription' || github.event.inputs.target_scope == '' }}
+        shell: pwsh
+        env:
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          LOG_ANALYTICS_ID: ${{ needs.deploy-prerequisites.outputs.log_analytics_id }}
+          ASSIGN_POLICIES: ${{ github.event.inputs.assign_policies || 'true' }}
+        run: |
+          $subscriptionId = $env:AZURE_SUBSCRIPTION_ID
+          $workspaceId    = $env:LOG_ANALYTICS_ID
+          $assignFlag     = if ($env:ASSIGN_POLICIES -eq 'true') { '-AssignPolicies' } else { '' }
+
+          Write-Host "Deploying to subscription: $subscriptionId"
+
+          $params = @{
+            TargetScope             = 'Subscription'
+            TargetId                = $subscriptionId
+            LogAnalyticsWorkspaceId = $workspaceId
+          }
+          if ($env:ASSIGN_POLICIES -eq 'true') { $params['AssignPolicies'] = $true }
+
+          .\Deploy-PBMMPolicies.ps1 @params
+
+      - name: Deploy policies (ManagementGroup scope)
+        if: ${{ github.event.inputs.target_scope == 'ManagementGroup' }}
+        shell: pwsh
+        env:
+          MANAGEMENT_GROUP_ID: ${{ github.event.inputs.target_id }}
+          LOG_ANALYTICS_ID: ${{ needs.deploy-prerequisites.outputs.log_analytics_id }}
+          ASSIGN_POLICIES: ${{ github.event.inputs.assign_policies || 'true' }}
+        run: |
+          $mgId        = $env:MANAGEMENT_GROUP_ID
+          $workspaceId = $env:LOG_ANALYTICS_ID
+
+          Write-Host "Deploying to management group: $mgId"
+
+          $params = @{
+            TargetScope             = 'ManagementGroup'
+            TargetId                = $mgId
+            LogAnalyticsWorkspaceId = $workspaceId
+          }
+          if ($env:ASSIGN_POLICIES -eq 'true') { $params['AssignPolicies'] = $true }
+
+          .\Deploy-PBMMPolicies.ps1 @params
+
+  # ─────────────────────────────────────────────
+  # Job 4: Verify compliance state post-deploy
+  # ─────────────────────────────────────────────
+  verify-compliance:
+    name: Verify Compliance State
+    runs-on: ubuntu-latest
+    needs: deploy-policies
+    environment: ${{ github.event.inputs.environment || 'production' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Trigger compliance evaluation
+        run: |
+          echo "Triggering policy compliance scan..."
+          az policy state trigger-scan \
+            --subscription "${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
+            --no-wait || true   # non-fatal: scan runs async
+          echo "Compliance scan triggered (runs asynchronously in Azure)"
+
+      - name: Verify policy initiative exists
+        run: |
+          echo "Verifying PBMM initiative is deployed..."
+          INITIATIVE=$(az policy set-definition list \
+            --subscription "${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
+            --query "[?displayName=='Canada Federal PBMM Regulatory Compliance'].displayName" \
+            --output tsv)
+
+          if [ -z "$INITIATIVE" ]; then
+            echo "::error::PBMM policy initiative not found after deployment"
+            exit 1
+          fi
+          echo "  ✓ Initiative found: $INITIATIVE"
+
+      - name: Verify custom policy definitions
+        run: |
+          echo "Verifying custom policy definitions..."
+          POLICIES=("pbmm-network-segmentation" "pbmm-data-residency" "pbmm-encryption-in-transit" "pbmm-keyvault-security" "pbmm-backup-requirement")
+          failed=0
+          for policy in "${POLICIES[@]}"; do
+            result=$(az policy definition list \
+              --subscription "${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
+              --query "[?name=='$policy'].name" \
+              --output tsv)
+            if [ -z "$result" ]; then
+              echo "  ✗ Missing: $policy"
+              failed=1
+            else
+              echo "  ✓ Found:   $policy"
+            fi
+          done
+          [ $failed -eq 0 ] || exit 1
+
+      - name: Summary
+        run: |
+          echo "## PBMM Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Item | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Policy Initiative | ✅ Deployed |" >> $GITHUB_STEP_SUMMARY
+          echo "| Custom Policies (5) | ✅ Deployed |" >> $GITHUB_STEP_SUMMARY
+          echo "| Log Analytics Workspace | ✅ Provisioned |" >> $GITHUB_STEP_SUMMARY
+          echo "| Compliance Scan | ✅ Triggered |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "> Compliance scan runs asynchronously. Check Azure Policy compliance dashboard after ~30 minutes." >> $GITHUB_STEP_SUMMARY

@@ -1,0 +1,57 @@
+{
+  "properties": {
+    "displayName": "PBMM - Require Key Vault Security Best Practices",
+    "policyType": "Custom",
+    "mode": "All",
+    "description": "Ensures Key Vaults have purge protection, soft delete, and deny public network access enabled as required by PBMM controls SC-12, SC-13, and SC-28",
+    "metadata": {
+      "version": "1.0.0",
+      "category": "Key Vault",
+      "pbmmControl": "SC-12, SC-13, SC-28"
+    },
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "defaultValue": "Deny",
+        "allowedValues": [
+          "Audit",
+          "Deny",
+          "Disabled"
+        ],
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy"
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "type",
+            "equals": "Microsoft.KeyVault/vaults"
+          },
+          {
+            "anyOf": [
+              {
+                "field": "Microsoft.KeyVault/vaults/enablePurgeProtection",
+                "notEquals": "true"
+              },
+              {
+                "field": "Microsoft.KeyVault/vaults/enableSoftDelete",
+                "notEquals": "true"
+              },
+              {
+                "field": "Microsoft.KeyVault/vaults/networkAcls.defaultAction",
+                "notEquals": "Deny"
+              }
+            ]
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}

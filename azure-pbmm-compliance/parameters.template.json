@@ -1,0 +1,159 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "policySetName": {
+      "value": "pbmm-regulatory-compliance"
+    },
+    "policyAssignmentName": {
+      "value": "pbmm-compliance-assignment"
+    },
+    "assignmentDisplayName": {
+      "value": "Canada Federal PBMM Compliance Assignment"
+    },
+    "assignmentDescription": {
+      "value": "This assignment enforces Canada Federal PBMM security controls across the organization"
+    },
+    "assignmentLocation": {
+      "value": "canadacentral",
+      "metadata": {
+        "description": "Location for the managed identity. Must be a Canadian region."
+      }
+    },
+    "policyParameters": {
+      "value": {
+        "effect": {
+          "value": "Audit"
+        },
+        "logAnalyticsWorkspaceId": {
+          "value": "/subscriptions/YOUR_SUBSCRIPTION_ID/resourceGroups/YOUR_RG/providers/Microsoft.OperationalInsights/workspaces/YOUR_WORKSPACE"
+        },
+        "retentionDays": {
+          "value": 365
+        }
+      },
+      "metadata": {
+        "description": "Parameters to pass to the policy initiative. Update logAnalyticsWorkspaceId with your actual workspace resource ID."
+      }
+    },
+    "enforcementMode": {
+      "value": "Default",
+      "metadata": {
+        "description": "Enforcement mode for the assignment. Use 'Default' for normal operation or 'DoNotEnforce' for testing."
+      },
+      "allowedValues": [
+        "Default",
+        "DoNotEnforce"
+      ]
+    },
+    "metadata": {
+      "value": {
+        "assignedBy": "Cloud Governance Team",
+        "version": "1.0.0",
+        "deploymentDate": "2024-01-01",
+        "complianceFramework": "Canada Federal PBMM"
+      },
+      "metadata": {
+        "description": "Additional metadata for the policy assignment"
+      }
+    },
+    "notScopes": {
+      "value": [],
+      "metadata": {
+        "description": "Array of scope paths to exclude from the assignment. Example: [\"/subscriptions/xxx/resourceGroups/dev-rg\"]"
+      }
+    },
+    "customPolicies": {
+      "value": {
+        "networkSegmentation": {
+          "name": "pbmm-network-segmentation",
+          "displayName": "PBMM - Require Network Segmentation with NSGs",
+          "effect": "Audit",
+          "excludedSubnets": [
+            "GatewaySubnet",
+            "AzureFirewallSubnet",
+            "AzureFirewallManagementSubnet",
+            "AzureBastionSubnet"
+          ]
+        },
+        "dataResidency": {
+          "name": "pbmm-data-residency",
+          "displayName": "PBMM - Require Canada Data Residency",
+          "effect": "Deny",
+          "allowedLocations": [
+            "canadacentral",
+            "canadaeast"
+          ]
+        },
+        "encryptionInTransit": {
+          "name": "pbmm-encryption-in-transit",
+          "displayName": "PBMM - Require TLS 1.2 or Higher",
+          "effect": "Deny",
+          "minimumTlsVersion": "TLS1_2"
+        },
+        "keyVaultSecurity": {
+          "name": "pbmm-keyvault-security",
+          "displayName": "PBMM - Require Key Vault Security Best Practices",
+          "effect": "Deny"
+        },
+        "backupRequirement": {
+          "name": "pbmm-backup-requirement",
+          "displayName": "PBMM - Require Azure Backup for Virtual Machines",
+          "effect": "AuditIfNotExists",
+          "exclusionTagName": "BackupExempt",
+          "exclusionTagValue": "true"
+        }
+      },
+      "metadata": {
+        "description": "Configuration for custom PBMM policies. Adjust effects and parameters as needed for your environment."
+      }
+    },
+    "environmentType": {
+      "value": "Production",
+      "metadata": {
+        "description": "Environment type affects enforcement. Use 'Production' for strict enforcement, 'NonProduction' for audit-only mode."
+      },
+      "allowedValues": [
+        "Production",
+        "NonProduction",
+        "Development"
+      ]
+    }
+  },
+  "metadata": {
+    "comments": "This parameter file provides a template for PBMM policy deployment.",
+    "instructions": [
+      "1. Copy this file and rename it (e.g., 'parameters.prod.json')",
+      "2. Update logAnalyticsWorkspaceId with your actual workspace resource ID",
+      "3. Adjust policy effects based on your enforcement requirements",
+      "4. Add any resource exclusions to notScopes array",
+      "5. Review and customize custom policy parameters",
+      "6. Set appropriate metadata for your organization",
+      "7. Use the updated parameter file with deployment scripts"
+    ],
+    "effectGuidance": {
+      "Audit": "Logs non-compliant resources but allows deployment",
+      "Deny": "Blocks non-compliant resource deployment",
+      "AuditIfNotExists": "Logs if required configuration is missing",
+      "DeployIfNotExists": "Automatically deploys required configuration",
+      "Modify": "Modifies resources to be compliant",
+      "Disabled": "Policy is not evaluated"
+    },
+    "recommendedSettings": {
+      "production": {
+        "dataResidency": "Deny",
+        "encryptionInTransit": "Deny",
+        "keyVaultSecurity": "Deny",
+        "networkSegmentation": "Audit",
+        "backupRequirement": "AuditIfNotExists"
+      },
+      "nonProduction": {
+        "dataResidency": "Audit",
+        "encryptionInTransit": "Audit",
+        "keyVaultSecurity": "Audit",
+        "networkSegmentation": "Audit",
+        "backupRequirement": "Disabled"
+      }
+    }
+  }
+}

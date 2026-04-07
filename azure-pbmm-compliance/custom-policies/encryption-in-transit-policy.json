@@ -1,0 +1,64 @@
+{
+  "properties": {
+    "displayName": "PBMM - Require TLS 1.2 or Higher for Storage Accounts",
+    "policyType": "Custom",
+    "mode": "All",
+    "description": "Ensures that storage accounts require TLS 1.2 or higher for encryption in transit as required by PBMM control SC-8",
+    "metadata": {
+      "version": "1.0.0",
+      "category": "Storage",
+      "pbmmControl": "SC-8"
+    },
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "defaultValue": "Deny",
+        "allowedValues": [
+          "Audit",
+          "Deny",
+          "Disabled"
+        ],
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy"
+        }
+      },
+      "minimumTlsVersion": {
+        "type": "String",
+        "defaultValue": "TLS1_2",
+        "allowedValues": [
+          "TLS1_2"
+        ],
+        "metadata": {
+          "displayName": "Minimum TLS Version",
+          "description": "The minimum TLS version required for storage accounts"
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "type",
+            "equals": "Microsoft.Storage/storageAccounts"
+          },
+          {
+            "anyOf": [
+              {
+                "field": "Microsoft.Storage/storageAccounts/minimumTlsVersion",
+                "notEquals": "[parameters('minimumTlsVersion')]"
+              },
+              {
+                "field": "Microsoft.Storage/storageAccounts/minimumTlsVersion",
+                "exists": "false"
+              }
+            ]
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}
