@@ -734,6 +734,60 @@ Add-AzMetricAlertRuleV2 `
 
 ## Phase 7: Validation & Testing (Week 8-10)
 
+### Quick Validation (15 minutes)
+
+Use this quick check immediately after deployment to confirm core PBMM controls are active.
+
+#### Inputs
+
+- Subscription ID
+- Policy assignment name (default: `pbmm-compliance-assignment`)
+- One representative workload resource group
+
+#### 15-Minute Checklist
+
+1. Confirm policy assignment exists and is enforcing.
+2. Confirm no non-Canada resource locations.
+3. Confirm secure transport settings (HTTPS/TLS) on storage.
+4. Confirm logging workspace exists in Canada region.
+5. Confirm restricted ingress posture for public-facing apps.
+
+```bash
+# Set context
+SUBSCRIPTION_ID="<subscription-id>"
+ASSIGNMENT_NAME="pbmm-compliance-assignment"
+WORKSPACE_RG="<monitoring-rg>"
+WORKSPACE_NAME="<log-analytics-workspace>"
+
+az account set --subscription "$SUBSCRIPTION_ID"
+
+echo "1) Policy assignment"
+az policy assignment show --name "$ASSIGNMENT_NAME" --query "{name:name,enforcementMode:enforcementMode,scope:scope}" -o table
+
+echo "2) Non-Canada resources (should be empty)"
+az resource list --query "[?location!=null && !starts_with(to_string(location),'canada')].{name:name,location:location,type:type}" -o table
+
+echo "3) Storage HTTPS/TLS"
+az storage account list --query "[].{name:name,httpsOnly:enableHttpsTrafficOnly,minTls:minTlsVersion}" -o table
+
+echo "4) Log Analytics workspace"
+az monitor log-analytics workspace show --resource-group "$WORKSPACE_RG" --workspace-name "$WORKSPACE_NAME" --query "{name:name,location:location,retentionInDays:retentionInDays}" -o table
+
+echo "5) App ingress posture"
+az webapp list --query "[].{name:name,rg:resourceGroup,host:defaultHostName,state:state}" -o table
+```
+
+#### Pass/Fail Criteria
+
+- Pass:
+    - Policy assignment found with `enforcementMode` = `Default`
+    - No non-Canada resources listed
+    - Storage accounts show HTTPS enforced and approved TLS minimum
+    - Log Analytics workspace present in Canada region
+    - App ingress restrictions align with your architecture (for example, gateway-only)
+- Fail:
+    - Any check above is missing or misconfigured; open remediation tasks before go-live
+
 ### Step 7.1: Compliance Validation
 
 ```powershell
@@ -765,6 +819,347 @@ Write-Host "Overall Compliance: $compliancePercentage%"
 3. **Configuration Review** (Azure Security Benchmark)
 4. **Access Control Testing** (PIM, Conditional Access)
 5. **Disaster Recovery Testing** (Backup/restore validation)
+
+### Step 7.3: Customer Validation Runbook (Evidence-Based)
+
+Use this runbook to validate the deployment end-to-end and collect evidence for audit or ATO packages.
+
+#### Validation Prerequisites
+
+- Azure CLI installed and logged in (`az login`)
+- Access to the target subscription (`Reader` minimum, `Security Reader` recommended)
+- PowerShell 7+ or Bash shell
+- Names of deployed resources (policy assignment, Log Analytics workspace, workload resource groups)
+
+#### 1. Validate Policy Assignment Exists and Is Active
+
+```bash
+# Replace values
+SUBSCRIPTION_ID="<subscription-id>"
+ASSIGNMENT_NAME="pbmm-compliance-assignment"
+
+az account set --subscription "$SUBSCRIPTION_ID"
+
+az policy assignment show \
+    --name "$ASSIGNMENT_NAME" \
+    --query "{name:name, scope:scope, enforcementMode:enforcementMode}" \
+    --output table
+```
+
+Expected result:
+- Assignment is returned successfully
+- `enforcementMode` is `Default` (not `DoNotEnforce`)
+
+#### 2. Validate Compliance Score and Non-Compliant Resources
+
+```bash
+ASSIGNMENT_ID=$(az policy assignment show \
+    --name "$ASSIGNMENT_NAME" \
+    --query id -o tsv)
+
+az policy state summarize \
+    --management-group "" \
+    --query "policyAssignments[?policyAssignmentId=='$ASSIGNMENT_ID'].[policyAssignmentName,results.nonCompliantResources,results.nonCompliantPolicies]" \
+    --output table
+
+az policy state list \
+    --policy-assignment "$ASSIGNMENT_ID" \
+    --filter "complianceState eq 'NonCompliant'" \
+    --top 50 \
+    --query "[].{resourceId:resourceId, policy:policyDefinitionName, reason:complianceReasonCode}" \
+    --output table
+```
+
+Expected result:
+- Non-compliant count trends to zero after remediation
+- Remaining findings are documented with owners and target dates
+
+#### 3. Validate Data Residency (Canada Regions Only)
+
+```bash
+az resource list \
+    --query "[?location!=null && !starts_with(to_string(location),'canada')].{name:name,type:type,location:location,resourceGroup:resourceGroup}" \
+    --output table
+```
+
+Expected result:
+- No resources appear in the output table
+
+#### 4. Validate Encryption and Transport Security
+
+```bash
+# Storage: secure transfer required should be true
+az storage account list \
+    --query "[].{name:name, rg:resourceGroup, httpsOnly:enableHttpsTrafficOnly, minTls:minTlsVersion}" \
+    --output table
+
+# Key Vault: soft delete and purge protection
+az keyvault list \
+    --query "[].{name:name, rg:resourceGroup, softDelete:properties.enableSoftDelete, purgeProtection:properties.enablePurgeProtection}" \
+    --output table
+```
+
+Expected result:
+- Storage accounts enforce HTTPS and approved TLS minimum
+- Key Vault soft delete and purge protection are enabled
+
+#### 5. Validate Network Access Controls
+
+```bash
+# App Services should not allow unrestricted public access when private ingress is required
+az webapp list \
+    --query "[].{name:name, rg:resourceGroup, state:state, defaultHostName:defaultHostName}" \
+    --output table
+
+# Optional: verify access restrictions per app
+az webapp config access-restriction show \
+    --resource-group "<resource-group>" \
+    --name "<webapp-name>" \
+    --output json
+```
+
+Expected result:
+- Direct public access is denied where required
+- Only approved ingress paths (for example, Application Gateway or private endpoints) are allowed
+
+#### 6. Validate Monitoring and Logging Coverage
+
+```bash
+WORKSPACE_RG="<monitoring-rg>"
+WORKSPACE_NAME="<log-analytics-workspace>"
+
+az monitor log-analytics workspace show \
+    --resource-group "$WORKSPACE_RG" \
+    --workspace-name "$WORKSPACE_NAME" \
+    --query "{name:name, retentionInDays:retentionInDays, location:location}" \
+    --output table
+
+az monitor diagnostic-settings list \
+    --resource "<resource-id>" \
+    --output table
+```
+
+Expected result:
+- Log Analytics workspace exists in a Canada region
+- Required diagnostic settings are enabled on in-scope resources
+
+#### 7. Validate Identity and Privileged Access Controls
+
+```bash
+# Example checks (Graph permissions required for some commands)
+az role assignment list \
+    --scope "/subscriptions/$SUBSCRIPTION_ID" \
+    --query "[?roleDefinitionName=='Owner' || roleDefinitionName=='User Access Administrator'].{principalName:principalName, role:roleDefinitionName}" \
+    --output table
+```
+
+Expected result:
+- Privileged roles are limited to approved admin groups
+- PIM/JIT workflow is documented and enforced
+
+#### 8. Export Validation Evidence for Audit Package
+
+```bash
+mkdir -p pbmm-validation-evidence
+
+az policy state list --policy-assignment "$ASSIGNMENT_ID" -o json > pbmm-validation-evidence/policy-states.json
+az resource list -o json > pbmm-validation-evidence/resource-inventory.json
+az advisor recommendation list -o json > pbmm-validation-evidence/advisor-recommendations.json
+
+# Optional: save screenshots of portal views
+# - Policy compliance dashboard
+# - Microsoft Defender for Cloud regulatory compliance page
+# - Log Analytics tables and alerts
+```
+
+Recommended evidence artifacts:
+- Policy compliance export (JSON/CSV)
+- Exception register with approvals and expiry dates
+- Penetration test and vulnerability scan summary
+- DR test report with RTO/RPO outcomes
+- Sign-off record from Security and Compliance teams
+
+### Step 7.4: Detailed Note - How to Test Controls on Azure
+
+This note provides a structured approach to test technical and operational controls in Azure and produce audit-ready evidence.
+
+#### Test Strategy
+
+1. Define control scope (subscriptions, resource groups, workloads).
+2. For each control, run both:
+     - Positive test: verify approved behavior works.
+     - Negative test: verify non-approved behavior is blocked.
+3. Capture objective evidence (CLI output, portal export, alert IDs, ticket IDs).
+4. Record result, owner, remediation due date, and retest date.
+
+#### Control-by-Control Test Procedures
+
+##### A. Policy Enforcement Controls
+
+Objective: Confirm PBMM policy assignment blocks or audits disallowed configurations.
+
+Test steps:
+1. Trigger a compliance refresh scan.
+2. Query non-compliant states by policy assignment.
+3. Attempt a known disallowed deployment (for example, non-Canada region resource) in a test resource group.
+
+Evidence to capture:
+- Policy assignment details (`name`, `scope`, `enforcementMode`)
+- Non-compliant resource list with policy names
+- Deployment error proving deny behavior when expected
+
+```bash
+ASSIGNMENT_NAME="pbmm-compliance-assignment"
+ASSIGNMENT_ID=$(az policy assignment show --name "$ASSIGNMENT_NAME" --query id -o tsv)
+
+az policy state list \
+    --policy-assignment "$ASSIGNMENT_ID" \
+    --filter "complianceState eq 'NonCompliant'" \
+    --top 100 \
+    -o table
+```
+
+Pass criteria:
+- Required policies show compliant state or approved exceptions.
+- Disallowed test deployment is denied where control is `Deny`.
+
+##### B. Identity and Access Controls (MFA, Least Privilege, PIM)
+
+Objective: Verify privileged access is controlled, time-bound, and auditable.
+
+Test steps:
+1. Enumerate high-privilege role assignments (`Owner`, `User Access Administrator`).
+2. Validate only approved groups/users have standing access.
+3. Execute a PIM activation test (if enabled) and verify activation logs.
+4. Validate MFA requirement for admin sign-in via Conditional Access reports.
+
+Evidence to capture:
+- Role assignment export at subscription scope
+- PIM activation record (requester, approver, duration)
+- Conditional Access sign-in report showing MFA enforcement
+
+```bash
+SUBSCRIPTION_ID="<subscription-id>"
+az role assignment list \
+    --scope "/subscriptions/$SUBSCRIPTION_ID" \
+    --query "[?roleDefinitionName=='Owner' || roleDefinitionName=='User Access Administrator'].{principalName:principalName, role:roleDefinitionName}" \
+    -o table
+```
+
+Pass criteria:
+- Privileged access is limited and justified.
+- Temporary elevation is used where required by policy.
+
+##### C. Network Segmentation and Ingress Controls
+
+Objective: Ensure workloads are reachable only through approved paths.
+
+Test steps:
+1. Test approved ingress endpoint (for example, Application Gateway) returns expected response.
+2. Test direct backend endpoint is blocked.
+3. Review NSG and app access restrictions for deny-by-default posture.
+4. Validate private endpoint connectivity for internal dependencies.
+
+Evidence to capture:
+- HTTP status from approved ingress path (`200` expected)
+- HTTP status from direct backend path (`403` or blocked expected)
+- Access restriction and NSG rule exports
+
+Pass criteria:
+- Public access is constrained to approved ingress path only.
+- Direct backend exposure is not available.
+
+##### D. Data Residency and Geographic Controls
+
+Objective: Confirm in-scope resources stay in Canada regions.
+
+Test steps:
+1. List all resources and filter for non-Canada locations.
+2. Investigate and remediate any exceptions.
+
+Evidence to capture:
+- Resource inventory query output
+- Approved exception records if any non-Canada service dependency exists
+
+```bash
+az resource list \
+    --query "[?location!=null && !starts_with(to_string(location),'canada')].{name:name,type:type,location:location,resourceGroup:resourceGroup}" \
+    -o table
+```
+
+Pass criteria:
+- No unexpected non-Canada resources.
+
+##### E. Encryption Controls (At Rest and In Transit)
+
+Objective: Verify encryption settings match PBMM baseline.
+
+Test steps:
+1. Confirm HTTPS-only and minimum TLS settings on storage/web endpoints.
+2. Confirm Key Vault soft-delete and purge protection are enabled.
+3. Where CMK is required, verify key URI assignment and access permissions.
+
+Evidence to capture:
+- Storage and Key Vault configuration exports
+- Key rotation/expiry policy evidence
+- Certificate inventory for public endpoints
+
+Pass criteria:
+- All critical services enforce encryption requirements.
+
+##### F. Logging, Monitoring, and Alerting Controls
+
+Objective: Ensure security-relevant events are collected, retained, and alerted.
+
+Test steps:
+1. Verify Log Analytics workspace location and retention.
+2. Confirm diagnostic settings are enabled for in-scope resources.
+3. Trigger a controlled test event and verify alert/action group notification.
+
+Evidence to capture:
+- Workspace configuration output
+- Diagnostic settings export
+- Alert instance ID and notification proof
+
+Pass criteria:
+- Logs are collected for required resource types.
+- Alerts trigger within expected SLA.
+
+##### G. Backup and Recovery Controls
+
+Objective: Validate restore capability and recovery objectives.
+
+Test steps:
+1. Confirm backups are enabled for in-scope data stores.
+2. Execute test restore in isolated environment.
+3. Measure and record achieved RTO and RPO.
+
+Evidence to capture:
+- Backup policy configuration
+- Restore job status and timestamps
+- RTO/RPO comparison report
+
+Pass criteria:
+- Restore succeeds and meets documented RTO/RPO targets.
+
+#### Test Cadence Recommendation
+
+- Daily: automated policy/compliance checks for critical subscriptions.
+- Weekly: review high-severity security alerts and open remediation items.
+- Monthly: full control validation sample across all control families.
+- Quarterly: penetration testing or independent security assessment.
+- After major change: rerun affected control tests before production cutover.
+
+#### Required Test Record Template
+
+For each control test, document:
+1. Control ID and control objective
+2. Test date, tester, and environment
+3. Test steps executed
+4. Result (`Pass`, `Fail`, `Pass with Exception`)
+5. Evidence file names/links
+6. Defect/remediation ticket ID
+7. Retest date and closure status
 
 ---
 

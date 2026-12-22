@@ -192,10 +192,10 @@ resource kvDiag 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
   properties: {
     workspaceId: lawId
     logs: [
-      { categoryGroup: 'allLogs', enabled: true, retentionPolicy: { days: 365, enabled: true } }
+      { categoryGroup: 'allLogs', enabled: true }
     ]
     metrics: [
-      { category: 'AllMetrics', enabled: true, retentionPolicy: { days: 365, enabled: true } }
+      { category: 'AllMetrics', enabled: true }
     ]
   }
 }
@@ -285,10 +285,10 @@ resource appDiag 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
   properties: {
     workspaceId: lawId
     logs: [
-      { category: 'AppServiceHTTPLogs', enabled: true, retentionPolicy: { days: 365, enabled: true } }
-      { category: 'AppServiceConsoleLogs', enabled: true, retentionPolicy: { days: 365, enabled: true } }
-      { category: 'AppServiceAppLogs', enabled: true, retentionPolicy: { days: 365, enabled: true } }
-      { category: 'AppServiceAuditLogs', enabled: true, retentionPolicy: { days: 365, enabled: true } }
+      { category: 'AppServiceHTTPLogs', enabled: true }
+      { category: 'AppServiceConsoleLogs', enabled: true }
+      { category: 'AppServiceAppLogs', enabled: true }
+      { category: 'AppServiceAuditLogs', enabled: true }
     ]
   }
 }

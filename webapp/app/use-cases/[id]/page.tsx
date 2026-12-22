@@ -8,8 +8,9 @@ export function generateStaticParams() {
   return USE_CASES.map((uc) => ({ id: uc.id }))
 }
 
-export async function generateMetadata({ params }: { params: { id: string } }) {
-  const uc = getUseCase(params.id)
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const uc = getUseCase(id)
   if (!uc) return {}
   return {
     title: `${uc.title} | Azure PBMM Compliance`,
@@ -27,8 +28,9 @@ const CONTROL_FAMILY_COLORS: Record<string, string> = {
   'System and Services Acquisition': 'bg-green-100 text-green-700',
 }
 
-export default function UseCaseDetailPage({ params }: { params: { id: string } }) {
-  const uc = getUseCase(params.id)
+export default async function UseCaseDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const uc = getUseCase(id)
   if (!uc) notFound()
 
   return (

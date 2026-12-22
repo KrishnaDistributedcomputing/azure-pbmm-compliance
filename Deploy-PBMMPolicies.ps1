@@ -135,10 +135,10 @@ foreach ($policy in $customPolicies) {
                 -ManagementGroupName $TargetId
         }
         
-        Write-Host "  ✓ Successfully deployed" -ForegroundColor Green
+        Write-Host "  [OK] Successfully deployed" -ForegroundColor Green
     }
     catch {
-        Write-Host "  ✗ Failed to deploy: $_" -ForegroundColor Red
+        Write-Host "  [FAIL] Failed to deploy: $_" -ForegroundColor Red
     }
 }
 
@@ -218,10 +218,10 @@ try {
             -ManagementGroupName $TargetId
     }
     
-    Write-Host "  ✓ Successfully deployed PBMM Initiative" -ForegroundColor Green
+    Write-Host "  [OK] Successfully deployed PBMM Initiative" -ForegroundColor Green
 }
 catch {
-    Write-Host "  ✗ Failed to deploy initiative: $_" -ForegroundColor Red
+    Write-Host "  [FAIL] Failed to deploy initiative: $_" -ForegroundColor Red
     exit 1
 }
 
@@ -251,14 +251,14 @@ if ($AssignPolicies) {
             -Location "canadacentral" `
             -AssignIdentity
         
-        Write-Host "  ✓ Successfully assigned PBMM Initiative" -ForegroundColor Green
+        Write-Host "  [OK] Successfully assigned PBMM Initiative" -ForegroundColor Green
         Write-Host "  Assignment ID: $($assignment.ResourceId)" -ForegroundColor Gray
         Write-Host ""
         Write-Host "  Note: A managed identity has been created for this assignment." -ForegroundColor Yellow
         Write-Host "  You may need to assign appropriate RBAC roles to this identity." -ForegroundColor Yellow
     }
     catch {
-        Write-Host "  ✗ Failed to assign initiative: $_" -ForegroundColor Red
+        Write-Host "  [FAIL] Failed to assign initiative: $_" -ForegroundColor Red
     }
 }
 
